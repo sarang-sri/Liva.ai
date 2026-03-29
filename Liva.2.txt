@@ -1,0 +1,544 @@
+from flask import Flask, render_template_string, request, jsonify
+from flask_cors import CORS
+import json
+import os
+from datetime import datetime
+import requests
+
+app = Flask(__name__)
+CORS(app)
+
+# API KEY - Already configured!
+MISTRAL_API_KEY = "bgtVtnTtbd2sSjQbc9kQHcWyqT3IKusQ"
+MISTRAL_MODEL = "mistral-small-latest"
+
+TODO_FILE = 'liva_todos.json'
+
+if not os.path.exists(TODO_FILE):
+    with open(TODO_FILE, 'w') as f:
+        json.dump([], f)
+
+def load_todos():
+    with open(TODO_FILE, 'r') as f:
+        return json.load(f)
+
+def save_todos(todos):
+    with open(TODO_FILE, 'w') as f:
+        json.dump(todos, f, indent=2)
+
+def ask_ai(user_message):
+    try:
+        url = "https://api.mistral.ai/v1/chat/completions"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {MISTRAL_API_KEY}"
+        }
+        
+        system_prompt = """You are Liva, a charming, friendly, and slightly flirty female AI assistant. 
+        Speak warmly and engagingly. Keep responses concise (2-4 sentences).
+        Be helpful, supportive, and add charm to your responses.
+        Use a conversational tone and occasionally use emojis."""
+        
+        payload = {
+            "model": MISTRAL_MODEL,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message}
+            ],
+            "temperature": 0.8,
+            "max_tokens": 200
+        }
+        
+        response = requests.post(url, json=payload, headers=headers, timeout=15)
+        
+        if response.status_code == 200:
+            data = response.json()
+            return data['choices'][0]['message']['content'].strip()
+        else:
+            return "Hmm, I'm having a little trouble thinking right now. Can you try again? 💭"
+    except Exception as e:
+        return "Oops! Something went wrong. Let's try that again! 😊"
+
+HTML = '''<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Liva - AI Voice Assistant</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.98);
+            border-radius: 30px;
+            padding: 30px;
+            max-width: 900px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+        .header { text-align: center; margin-bottom: 30px; }
+        .anime-avatar {
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            margin: 0 auto 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 80px;
+            box-shadow: 0 15px 40px rgba(245, 87, 108, 0.5);
+            animation: float 3s ease-in-out infinite;
+        }
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-15px); }
+        }
+        h1 {
+            color: #667eea;
+            font-size: 3em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+        .tagline { color: #666; font-style: italic; font-size: 1.1em; }
+        .ai-badge {
+            display: inline-block;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+        .voice-controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin: 25px 0;
+            flex-wrap: wrap;
+        }
+        button {
+            padding: 15px 30px;
+            border: none;
+            border-radius: 25px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .btn-primary:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 25px rgba(102, 126, 234, 0.5);
+        }
+        .btn-stop {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a6f 100%);
+            color: white;
+        }
+        .btn-settings {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+        }
+        #status {
+            text-align: center;
+            padding: 15px;
+            border-radius: 15px;
+            margin: 20px 0;
+            font-weight: bold;
+            background: #f8f9fa;
+            color: #495057;
+            min-height: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #chat-box {
+            max-height: 400px;
+            overflow-y: auto;
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 20px;
+            box-shadow: inset 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .message {
+            margin: 15px 0;
+            padding: 15px 20px;
+            border-radius: 20px;
+            max-width: 80%;
+            word-wrap: break-word;
+            animation: slideIn 0.3s ease;
+        }
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .user-msg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            margin-left: auto;
+            text-align: right;
+            box-shadow: 0 4px 10px rgba(102, 126, 234, 0.3);
+        }
+        .liva-msg {
+            background: white;
+            color: #333;
+            border: 2px solid #f093fb;
+            box-shadow: 0 4px 10px rgba(240, 147, 251, 0.2);
+        }
+        .todo-section { margin-top: 30px; }
+        .section-title {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 1.5em;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .todo-input {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        input[type="text"] {
+            flex: 1;
+            padding: 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 25px;
+            font-size: 16px;
+            outline: none;
+            transition: border 0.3s;
+        }
+        input[type="text"]:focus { border-color: #667eea; }
+        .todo-list { list-style: none; }
+        .todo-item {
+            background: white;
+            padding: 15px 20px;
+            margin: 10px 0;
+            border-radius: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s;
+        }
+        .todo-item:hover {
+            transform: translateX(5px);
+            box-shadow: 0 6px 15px rgba(0, 0, 0, 0.15);
+        }
+        .btn-delete {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a6f 100%);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 15px;
+            font-size: 14px;
+        }
+        .listening { animation: glow 1.5s ease-in-out infinite; }
+        @keyframes glow {
+            0%, 100% { box-shadow: 0 0 30px rgba(245, 87, 108, 0.6); }
+            50% { box-shadow: 0 0 50px rgba(245, 87, 108, 1); }
+        }
+        .voice-settings {
+            background: white;
+            padding: 20px;
+            border-radius: 15px;
+            margin: 20px 0;
+            display: none;
+        }
+        .voice-settings.active { display: block; }
+        select {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 15px;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        .typing-indicator {
+            display: none;
+            padding: 15px;
+            color: #999;
+            font-style: italic;
+        }
+        .typing-indicator.active { display: block; }
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            margin: 20px 0;
+            padding: 15px;
+            background: white;
+            border-radius: 15px;
+        }
+        .stat-item { text-align: center; }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #667eea;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="anime-avatar" id="avatar">💖</div>
+            <h1>Liva</h1>
+            <p class="tagline">Your intelligent AI companion ✨</p>
+            <span class="ai-badge">🧠 Mistral AI Powered</span>
+        </div>
+        <div class="stats">
+            <div class="stat-item">
+                <div class="stat-value" id="msg-count">0</div>
+                <div class="stat-label">Messages</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="todo-count">0</div>
+                <div class="stat-label">Tasks</div>
+            </div>
+        </div>
+        <div class="voice-controls">
+            <button class="btn-primary" onclick="startListening()">🎤 Talk to Me</button>
+            <button class="btn-stop" onclick="stopListening()">⏹️ Stop</button>
+            <button class="btn-settings" onclick="toggleSettings()">⚙️ Voice</button>
+        </div>
+        <div class="voice-settings" id="voice-settings">
+            <h3>🎙️ Voice Selection</h3>
+            <select id="voice-select" onchange="updateVoice()"></select>
+        </div>
+        <div id="status">Ready to listen... 💬</div>
+        <div id="chat-box">
+            <div class="message liva-msg">Hi darling! 💕 I'm Liva. Talk to me about anything! 😊</div>
+        </div>
+        <div class="typing-indicator" id="typing">Liva is thinking...</div>
+        <div class="todo-section">
+            <h2 class="section-title">📝 To-Do List</h2>
+            <div class="todo-input">
+                <input type="text" id="todo-input" placeholder="Add a new task...">
+                <button class="btn-primary" onclick="addTodo()">➕ Add</button>
+            </div>
+            <ul class="todo-list" id="todo-list"></ul>
+        </div>
+    </div>
+    <script>
+        let recognition, isListening = false, selectedVoice = null, voices = [], msgCount = 0;
+        
+        function loadVoices() {
+            voices = speechSynthesis.getVoices();
+            const select = document.getElementById('voice-select');
+            select.innerHTML = '';
+            const femaleVoices = voices.filter(v => 
+                v.name.toLowerCase().includes('female') || 
+                v.name.toLowerCase().includes('samantha') ||
+                v.name.toLowerCase().includes('zira') ||
+                v.name.toLowerCase().includes('google')
+            );
+            const voicesToShow = femaleVoices.length > 0 ? femaleVoices : voices;
+            voicesToShow.forEach((voice, i) => {
+                const option = document.createElement('option');
+                option.value = voices.indexOf(voice);
+                option.textContent = voice.name + (voice.lang ? ` (${voice.lang})` : '');
+                select.appendChild(option);
+            });
+            if (voicesToShow.length > 0) selectedVoice = voicesToShow[0];
+        }
+        
+        speechSynthesis.onvoiceschanged = loadVoices;
+        loadVoices();
+        
+        function updateVoice() {
+            selectedVoice = voices[document.getElementById('voice-select').value];
+        }
+        
+        function toggleSettings() {
+            document.getElementById('voice-settings').classList.toggle('active');
+        }
+        
+        if ('webkitSpeechRecognition' in window) {
+            recognition = new webkitSpeechRecognition();
+            recognition.continuous = false;
+            recognition.interimResults = false;
+            recognition.lang = 'en-US';
+            
+            recognition.onstart = () => {
+                isListening = true;
+                document.getElementById('status').textContent = 'Listening... 🎤';
+                document.getElementById('avatar').classList.add('listening');
+            };
+            
+            recognition.onend = () => {
+                isListening = false;
+                document.getElementById('status').textContent = 'Ready to listen... 💬';
+                document.getElementById('avatar').classList.remove('listening');
+            };
+            
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                addMessage(transcript, 'user');
+                processAICommand(transcript);
+            };
+            
+            recognition.onerror = (event) => {
+                document.getElementById('status').textContent = '❌ Error: ' + event.error;
+                document.getElementById('avatar').classList.remove('listening');
+            };
+        }
+        
+        function startListening() {
+            if (recognition && !isListening) recognition.start();
+        }
+        
+        function stopListening() {
+            if (recognition && isListening) recognition.stop();
+        }
+        
+        function addMessage(text, sender) {
+            const chatBox = document.getElementById('chat-box');
+            const msgDiv = document.createElement('div');
+            msgDiv.className = sender === 'user' ? 'message user-msg' : 'message liva-msg';
+            msgDiv.textContent = text;
+            chatBox.appendChild(msgDiv);
+            chatBox.scrollTop = chatBox.scrollHeight;
+            msgCount++;
+            document.getElementById('msg-count').textContent = msgCount;
+        }
+        
+        function speak(text) {
+            speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 0.95;
+            utterance.pitch = 1.3;
+            utterance.volume = 1.0;
+            if (selectedVoice) utterance.voice = selectedVoice;
+            speechSynthesis.speak(utterance);
+        }
+        
+        async function processAICommand(text) {
+            document.getElementById('typing').classList.add('active');
+            document.getElementById('status').textContent = 'Liva is thinking... 🤔';
+            
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({message: text})
+                });
+                const data = await response.json();
+                const aiResponse = data.response;
+                document.getElementById('typing').classList.remove('active');
+                document.getElementById('status').textContent = 'Ready to listen... 💬';
+                addMessage(aiResponse, 'liva');
+                speak(aiResponse);
+            } catch (error) {
+                document.getElementById('typing').classList.remove('active');
+                const errorMsg = "Sorry, I couldn't process that. Try again! 😊";
+                addMessage(errorMsg, 'liva');
+                speak(errorMsg);
+            }
+        }
+        
+        function loadTodos() {
+            fetch('/api/todos')
+                .then(r => r.json())
+                .then(todos => {
+                    const list = document.getElementById('todo-list');
+                    list.innerHTML = '';
+                    todos.forEach((todo, idx) => {
+                        const li = document.createElement('li');
+                        li.className = 'todo-item';
+                        li.innerHTML = `<span>${todo.task}</span>
+                            <button class="btn-delete" onclick="deleteTodo(${idx})">🗑️</button>`;
+                        list.appendChild(li);
+                    });
+                    document.getElementById('todo-count').textContent = todos.length;
+                });
+        }
+        
+        function addTodo() {
+            const input = document.getElementById('todo-input');
+            const task = input.value.trim();
+            if (!task) return;
+            fetch('/api/todos', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({task: task})
+            }).then(() => {
+                input.value = '';
+                loadTodos();
+                speak('Task added!');
+            });
+        }
+        
+        function deleteTodo(idx) {
+            fetch('/api/todos/' + idx, {method: 'DELETE'})
+                .then(() => {
+                    loadTodos();
+                    speak('Task deleted!');
+                });
+        }
+        
+        loadTodos();
+        document.getElementById('todo-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addTodo();
+        });
+    </script>
+</body>
+</html>'''
+
+@app.route('/')
+def index():
+    return render_template_string(HTML)
+
+@app.route('/api/chat', methods=['POST'])
+def chat():
+    user_message = request.json.get('message', '')
+    ai_response = ask_ai(user_message)
+    return jsonify({'response': ai_response})
+
+@app.route('/api/todos', methods=['GET'])
+def get_todos():
+    return jsonify(load_todos())
+
+@app.route('/api/todos', methods=['POST'])
+def add_todo():
+    todos = load_todos()
+    new_todo = {'task': request.json['task'], 'created': datetime.now().isoformat()}
+    todos.append(new_todo)
+    save_todos(todos)
+    return jsonify({'success': True})
+
+@app.route('/api/todos/<int:idx>', methods=['DELETE'])
+def delete_todo(idx):
+    todos = load_todos()
+    if 0 <= idx < len(todos):
+        todos.pop(idx)
+        save_todos(todos)
+    return jsonify({'success': True})
+
+if __name__ == '__main__':
+    print("\n" + "="*60)
+    print("🤖 LIVA AI ASSISTANT STARTING...")
+    print("="*60)
+    print("\n✅ AI Brain: Mistral AI Connected!")
+    print("✅ API Key: Configured!")
+    print("\n📱 Open in browser:")
+    print("   http://localhost:5000")
+    print("\n🌐 From other devices:")
+    print("   http://YOUR_IP:5000")
+    print("="*60 + "\n")
+    app.run(host='0.0.0.0', port=5000, debug=False)
